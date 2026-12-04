@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>KuCoin Futures · Control room</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/assets/style.css"><script src="/assets/app.js" defer></script>
+</head>
+<body>
+<aside class="sidebar">
+  <a class="brand" href="#overview"><span class="brand-mark">K<span>∕</span>F</span><span>FUTURES<span class="brand-sub">TRADING WORKSTATION</span></span></a>
+  <div class="workspace"><span class="dot"></span> KuCoin Classic <span class="tiny-tag">USDT</span></div>
+  <p class="nav-label">WORKSPACE</p>
+  <nav aria-label="Main navigation">
+    <a href="#overview" data-page="overview" class="active"><span aria-hidden="true">◫</span> Overview</a>
+    <a href="#signals" data-page="signals"><span aria-hidden="true">⌁</span> Market signals <b id="ready-count">0</b></a>
+    <a href="#research" data-page="research"><span aria-hidden="true">⌕</span> Research lab</a>
+    <a href="#journal" data-page="journal"><span aria-hidden="true">≡</span> Trade journal</a>
+    <a href="#operations" data-page="operations"><span aria-hidden="true">⚙</span> Operations</a>
+  </nav>
+  <div class="sidebar-bottom"><span class="eyebrow">EXECUTION ENVIRONMENT</span><strong><span class="dot amber"></span> Paper trading</strong><p>Market observations with simulated fills and persistent risk limits.</p><div class="version">v3.0.0 <span id="connection">Connecting</span></div></div>
+</aside>
+<div class="shell">
+  <header class="topbar"><div class="breadcrumb">Workspace <span>/</span> <strong id="page-label">Overview</strong></div><div class="top-right"><span class="pill muted">USDT PERPETUALS</span><time id="local-clock">—</time></div></header>
+  <main>
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    <div id="failure" class="notice danger" role="alert" hidden></div>
+    <section id="overview" class="page">
+      <div class="page-heading"><div><p class="eyebrow">OBSERVE · TEST · EXECUTE</p><h1>Futures control room<span class="heading-dot">.</span></h1><p class="subtitle">Clear decisions. Defined risk. Every trade accounted for.</p></div><div class="actions"><button class="button secondary" data-command="scan">↻ &nbsp; Scan markets</button><button class="button primary" id="start-paper" data-command="start">Start paper trading <span>↗</span></button></div></div>
+      <div class="state-strip"><div><span id="worker-dot" class="dot amber"></span><strong id="worker-state">Starting worker</strong><span id="worker-detail">Checking the account ledger</span></div><button class="text-button" data-command="pause">Pause new entries</button></div>
+      <div class="metrics">
+        <article class="metric"><p>Paper equity <span>USDT</span></p><strong id="equity">—</strong><small id="equity-note">Awaiting account snapshot</small></article>
+        <article class="metric"><p>Free margin <span>USDT</span></p><strong id="free-margin">—</strong><small id="margin-note">After position and cost reserves</small></article>
+        <article class="metric"><p>Open stop risk <span>USDT</span></p><strong id="open-risk">—</strong><small id="risk-note">Fees and adverse fills included</small></article>
+        <article class="metric"><p>Drawdown <span>FROM PEAK</span></p><strong id="drawdown">—</strong><small id="dd-note">Account equity, including open P&amp;L</small></article>
+      </div>
+      <div class="overview-grid">
+        <article class="panel"><div class="panel-heading"><div><h2>Recent trade outcomes</h2><p>Net USDT · up to 20 closed paper trades</p></div><span class="pill muted" id="trade-count">0 TRADES</span></div><div id="pnl-chart" class="chart-empty"><span class="chart-icon">⌁</span><h3>Your trading record starts here</h3><p>Run paper trading to collect forward observations.<br>Results will appear after positions close.</p></div><div class="panel-foot"><span>Funding coverage: <b class="amber-text">unverified</b></span><span>Strategy edge: <b>unproven</b></span></div></article>
+        <article class="panel policy-panel"><div class="panel-heading"><div><h2>Risk policy</h2><p>Applied before every entry</p></div><span class="shield">◇</span></div><dl class="policy-list" id="policy-list"></dl><div class="policy-note">Each candidate needs a fresh trigger, executable price, sufficient liquidity, and room in the portfolio.</div></article>
+      </div>
+      <article class="panel"><div class="panel-heading"><div><h2>Open positions</h2><p id="position-subtitle">Paper account · isolated margin · one-way</p></div><span class="pill muted" id="position-count">0 OPEN</span></div><div class="table-wrap"><table><thead><tr><th>Contract</th><th>Direction / size</th><th>Entry / mark</th><th>Stop / target</th><th>Margin</th><th>Open P&amp;L</th><th>Observation</th></tr></thead><tbody id="positions-body"><tr><td colspan="7" class="empty">No open positions. Paused entries keep existing positions under management.</td></tr></tbody></table></div><div id="pending-summary" class="panel-foot">No pending entries</div></article>
+    </section>
+    <section id="signals" class="page" hidden>
+      <div class="page-heading"><div><p class="eyebrow">MARKET OBSERVATIONS</p><h1>Signals, with reasons<span class="heading-dot">.</span></h1><p class="subtitle">Closed candles establish the setup. A current quote determines whether it is executable.</p></div><button class="button primary" data-command="scan">↻ &nbsp; Scan markets</button></div>
+      <div class="signal-strip"><div><span class="pill positive">READY</span><p>Entry event + risk checks passed</p></div><div><span class="pill amber-pill">WATCH</span><p>Aligned context; trigger incomplete</p></div><div><span class="pill muted">NO TRADE</span><p>No supported setup</p></div><div><span class="pill red-pill">BLOCKED</span><p>Data, execution, or risk gate failed</p></div></div>
+      <article class="panel"><div class="panel-heading"><div><h2>Market scan</h2><p id="scan-time">No scan yet</p></div><div class="filters"><input id="symbol-filter" type="search" aria-label="Filter contracts" placeholder="Find a contract…"><select id="status-filter" aria-label="Filter signal status"><option value="">All decisions</option>READY</option><option>WATCH</option><option>NO_TRADE</option><option>BLOCKED</option><option>EXPIRED</option><option>ERROR</option></select></div></div><div class="table-wrap"><table><thead><tr><th>Contract</th><th>Decision</th><th>Direction / setup</th><th>Entry</th><th>Stop / target</th><th>Net reward/risk</th><th>Details</th></tr></thead><tbody id="signals-body"><tr><td colspan="7" class="empty">Scan markets to evaluate current futures contracts.</td></tr></tbody></table></div></article>
+      <article id="signal-detail" class="panel detail-panel" hidden></article>
+      <p class="footnote">READY is an admission decision, not a probability of profit. Signal expiry, quote age and prices are checked again before execution. Paused scans do not admit trades.</p>
+    </section>
+    <section id="research" class="page" hidden>
+      <div class="page-heading"><div><p class="eyebrow">EVIDENCE BEFORE EXPOSURE</p><h1>Research lab<span class="heading-dot">.</span></h1><p class="subtitle">Test a fixed strategy on KuCoin futures history. Keep every run and its assumptions.</p></div><span class="pill amber-pill">EDGE NOT VALIDATED</span></div>
+      <div class="research-grid"><article class="panel form-panel"><h2>New research run</h2><p>Use a paused, flat paper account. History includes indicator warmup and completed context candles.</p><form id="research-form"><label>Contract ID<input name="symbol" value="XBTUSDTM" required pattern="[A-Z0-9]{2,40}" autocomplete="off"></label><div class="form-row"><label>Start date · UTC<input name="start" type="date" required></label><label>End date · exclusive UTC<input name="end" type="date" required></label></div><label class="check"><input name="download" type="checkbox" checked> Prepare or extend matching history</label><button type="submit" class="button primary">Run research <span>↗</span></button></form><div class="subtle-box">Each run saves the input data, settings, trades, checksums, cost stress, chronological segments and uncertainty estimates.</div></article><article class="panel form-panel"><h2>What this test can tell you</h2><div class="research-step"><b>01</b><div><h3>Net expectancy</h3><p>Futures contract sizes, fees and adverse fills are included. Missing funding is explicitly reported.</p></div></div><div class="research-step"><b>02</b><div><h3>Stability across time</h3><p>Fixed chronological segments and higher costs expose fragile results. Segments are descriptive, not independent proof.</p></div></div><div class="research-step"><b>03</b><div><h3>Exit sensitivity</h3><p>Compare exits on the same entry events. Changing the trade list cannot masquerade as a better exit.</p></div></div><p class="footnote">Historical trade candles do not reconstruct the mark-price path, order queue or liquidation. Forward validation is still required.</p></article></div>
+      <article class="panel"><div class="panel-heading"><div><h2>Latest research job</h2><p id="research-progress">No job in this workstation session</p></div><span id="research-state" class="pill muted">IDLE</span></div><div id="research-result" class="research-result"><p class="empty">Choose a contract and period to begin.</p></div></article>
+    </section>
+    <section id="journal" class="page" hidden>
+      <div class="page-heading"><div><p class="eyebrow">THE ACCOUNTING RECORD</p><h1>Trade journal<span class="heading-dot">.</span></h1><p class="subtitle">Closed paper trades, including costs, exit reasons and monitoring gaps.</p></div><button id="export-trades" class="button secondary">↓ &nbsp; Export visible trades</button></div>
+      <article class="panel"><div class="panel-heading"><div><h2>Closed positions</h2><p>Most recent 200 · UTC timestamps in exported records</p></div><span class="pill muted">PAPER ACCOUNT</span></div><div class="table-wrap"><table><thead><tr><th>Contract / side</th><th>Opened / closed</th><th>Entry / exit</th><th>Contracts</th><th>Fees</th><th>Net P&amp;L</th><th>Exit / evidence</th></tr></thead><tbody id="trades-body"><tr><td colspan="7" class="empty">No closed trades recorded.</td></tr></tbody></table></div></article>
+    </section>
+    <section id="operations" class="page" hidden>
+      <div class="page-heading"><div><p class="eyebrow">OPERATING CONTROLS</p><h1>Keep the system accountable<span class="heading-dot">.</span></h1><p class="subtitle">Manage admissions, inspect recovery conditions, and preserve the account record.</p></div><button class="button danger-button" data-command="halt">Halt new entries</button></div>
+      <div class="research-grid"><article class="panel form-panel"><h2>Trading universe</h2><p>Universe changes require a paused, flat account. Risk and strategy changes start a separate account directory.</p><form id="universe-form"><label>Contract IDs · comma-separated<input id="config-symbols" name="symbols" value="XBTUSDTM, ETHUSDTM, SOLUSDTM" required></label><label class="check"><input id="config-auto" name="auto_universe" type="checkbox"> Discover contracts by USDT turnover</label><label>Maximum discovered markets<input id="config-max" name="max_markets" type="number" min="1" max="50" value="20" required></label><button type="submit" class="button secondary">Save universe</button></form></article><article class="panel form-panel"><h2>Recovery &amp; backup</h2><p>Pausing preserves position management. A halt requires review before new entries can resume.</p><label>Review / recovery note<input id="recovery-note" placeholder="What did you inspect and resolve?" minlength="8"></label><div class="recovery-actions"><button class="button secondary" data-command="acknowledge_gap">Acknowledge data gap</button><button class="button secondary" data-command="resume">Clear resolved halt</button><button class="button secondary" data-command="backup">Create verified backup</button></div><div id="backup-status" class="subtle-box">Backups are made from the active database and checked for integrity.</div></article></div>
+      <article class="panel"><div class="panel-heading"><div><h2>System health</h2><p>Evidence from the current worker</p></div><span class="pill muted">LOCAL WORKSTATION</span></div><dl class="health-grid" id="health-grid"></dl><div class="panel-foot"><span>Real-order execution is a separate, explicitly enabled command-line process.</span></div></article>
+    </section>
+    <footer>KuCoin Futures Workstation <span>USDT settlement · Isolated margin · One-way positions</span><span id="last-refresh">Awaiting update</span></footer>
+  </main>
+</div>
+</body>
+</html>

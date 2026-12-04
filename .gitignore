@@ -1,30 +1,20 @@
-# Python virtual environment
-.venv/
-
-# Secrets
-.env
-*.env
-
-# Python cache / build output
 __pycache__/
-*.pyc
+*.py[cod]
 *.egg-info/
 .pytest_cache/
-build/
+.ruff_cache/
+.venv/
+venv/
+.env
+.env.*
+!.env.example
+data/
 dist/
-
-# Logs
+build/
+test-results*.xml
+playwright-report/
+screenshots/
 *.log
-
-# Historical and paper-trading data
-data/raw/*
-data/processed/*
-data/history/*
-data/paper/*
-data/assisted/*
-data/orders/*
-data/alerts/*
-
-# Keep the legacy folder structure in Git
-!data/raw/.gitkeep
-!data/processed/.gitkeep
+*.db
+*.sqlite*
+*.lock

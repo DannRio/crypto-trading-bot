@@ -1,707 +1,182 @@
-# Crypto Trading Decision & Research Engine
+# KuCoin Futures Workstation
 
-A Python engine for scanning crypto markets, producing rule-qualified trade setups, sizing risk, and backtesting strategies across CCXT-supported exchanges.
+**A complete KuCoin Classic futures application: market signals, reproducible research, a persistent paper portfolio, and an explicitly enabled live runner.** Version 3.0.0 replaces the previous multi-exchange/spot application with one package and one launcher.
 
-## Current capabilities
+The supported market is **USDT-settled linear perpetuals**, using **isolated margin** and **one-way positions**. Both long and short entries are implemented. Exact contract IDs such as `XBTUSDTM`, `ETHUSDTM` and `SOLUSDTM` are used throughout; spot pairs are not accepted as substitutes.
 
-- Universal public market-data access through CCXT.
-- OHLCV normalization and quality validation.
-- EMA 50/200, RSI 14, ATR 14, and volume baseline.
-- Trend/range regime detection plus basic market structure.
-- Strategy registry with trend-continuation, breakout/retest, and range mean-reversion candidates.
-- Risk-defined trade plans with entry zone, stop, TP1, TP2, size, notional, and actual account risk.
-- Multi-symbol scanning and ranking.
-- Hierarchical multi-timeframe scanning: higher-timeframe regime gate, primary setup timeframe, optional lower-timeframe entry trigger.
-- Dynamic liquid-market discovery with liquidity, spread, leveraged/stable-base, and minimum-history quality gates.
-- Persistent deduplicated scanner alerts.
-- Shared DecisionEngine used by both scanner and historical research.
-- Scanner-aligned backtester with fees, slippage, drawdown, win rate, profit factor, and R-multiples.
-- Paginated multi-year historical downloader and local dataset store.
-- Batch research across multiple symbols and timeframes.
-- Local research dashboard with dry-run assisted approval plus read-only live-execution status.
-- Guarded operator-only live spot execution through the `crypto-execution` CLI; disabled by default.
+The engineering controls are implemented and tested with synthetic data and simulated venue responses. **A profitable trading edge and real-account execution have not been demonstrated.** The default dashboard operates a paper account and starts with new entries paused. Real orders are available only through a separate, explicit CLI session. Read [operations and commissioning](docs/OPERATIONS.md) before using that capability.
 
-Live order submission exists only behind the guarded operator CLI. It is disabled by default, is not connected to the scanner automatically, and currently permits spot LONG entries only when every execution gate passes.
+## Start on Windows
 
-## Setup
+Install **64-bit Python 3.12** (3.13 is also included in CI), then open PowerShell in this repository:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -e ".[dev]"
-python -m pytest
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -e .
+.\.venv\Scripts\python.exe -m kucoin_bot doctor
+.\.venv\Scripts\python.exe -m kucoin_bot serve --open-browser
 ```
 
-## Scan markets
+Open **http://127.0.0.1:8765**. Environment activation is unnecessary, so PowerShell execution policy does not block these commands. After installation, double-click `start-windows.cmd` for the same launcher.
 
-```powershell
-python main.py
+## Start on macOS or Linux
+
+```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt -e .
+.venv/bin/python -m kucoin_bot doctor
+.venv/bin/python -m kucoin_bot serve --open-browser
 ```
 
-Choose a venue and symbols:
+The installed `kucoin-bot` command and `python -m kucoin_bot` are the same application. If your virtual environment is not activated, use its Python executable as above. All examples below assume the correct environment is selected.
 
-```powershell
-python main.py --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT,SOL/USDT
+### First paper session
+
+1. Open **Market signals** and select **Scan markets**. Inspect the decision, reasons, price levels, estimated costs and validity window for each contract. Scanning while paused does not submit a paper entry.
+2. On **Overview**, select **Start paper trading**. The worker manages existing exposure, scans the configured universe, and queues only qualified, affordable entry events. A later fresh quote determines a simulated fill.
+3. Use **Pause new entries** to cancel pending simulated entries while continuing management of open positions. **Halt new entries** adds a persistent account halt requiring explicit review.
+4. Review **Trade journal**, including fees, exit reasons, and any monitoring-gap flags. **Operations** shows health, recovery controls and verified backups.
+5. Use **Research lab** only with a paused, flat paper account. Every historical run gets a separate output directory, with its input data, settings and evidence preserved.
+
+No API key is needed for these workflows. The dashboard client never loads trading credentials and exposes no real-order submission route. The operator interface is local; the default launcher and Compose bind it to loopback.
+
+## What the bot does
+
+| Component | Implemented behavior |
+| --- | --- |
+| Market discovery | KuCoin contract identity, settlement, linear/inverse distinction, open status, expiry, multiplier, lot, tick, order limits, fees and turnover |
+| Strategy | Higher-timeframe trend confirmation plus a fresh 15-minute breakout or pullback/resumption event; symmetric long/short rules |
+| Data quality | Closed candles only, explicit timeframe alignment, strict OHLC validation, warmup, gap/staleness detection and immutable historical checksums |
+| Admission | Current executable bid/ask, spread, mark divergence, entry drift, visible size, adverse funding gate, contract rounding and portfolio limits |
+| Paper account | Futures margin accounting, persistent pending entries/positions/trades, cost-aware fills, mark-triggered exits, signal deduplication and explicit monitoring gaps |
+| Live execution | One position at a time, flat-account preflight, price-capped IOC entry, native reduce-only mark-price stop/target, partial-fill reconciliation and stable client IDs |
+| Recovery | Exclusive account writer, transactional journal, restart reconciliation, durable halts, ownership checks and verified backups |
+| Research | Shared strategy/risk logic, next-open simulation, cost stress, descriptive chronological segments, frozen-entry exit diagnostics and block-bootstrap uncertainty |
+
+`READY` means the specified entry and risk gates passed at the observation time. It is **not a calibrated win probability**. `WATCH` means context is present but the entry event is incomplete; `NO_TRADE` and `BLOCKED` state why no admissible order plan exists. The interface expires stale plans instead of presenting old approvals as current opportunities.
+
+The detailed rules and limitations are in [strategy specification](docs/STRATEGY.md), [research guide](docs/RESEARCH.md), and [architecture](docs/ARCHITECTURE.md).
+
+## Default risk policy
+
+| Setting | Default |
+| --- | ---: |
+| Initial paper equity | 10,000 USDT |
+| Risk per entry, including modeled stop costs | 0.25% of equity |
+| Aggregate open/pending stop-risk budget | 1% of equity |
+| Maximum paper positions, including pending entries | 3 markets |
+| Maximum live positions | 1, enforced independently |
+| Configured leverage | 3× isolated; configuration caps at 5× |
+| Gross notional ceiling | 1.5× equity |
+| Margin/cost reserve ceiling | 50% of equity |
+| UTC daily equity loss halt | 2% |
+| Peak equity drawdown halt | 10% |
+| Minimum estimated net reward/risk | 1.5 R |
+| Nominal target | 2.5× structural stop distance, subject to room and cost checks |
+| Fee floor | 0.06% per side, or higher known contract/account taker fee |
+| Modeled adverse slippage | 5 basis points per side |
+| Position management polling | 5 seconds |
+| Rescan interval | 60 seconds after a completed paper scan |
+
+These limits control admission; they cannot guarantee a maximum realized loss during a gap, unavailable market, exchange failure or liquidation. The reserve screen is not a historical liquidation model. Live preflight also checks the actual account and verifies the post-fill liquidation relationship before retaining the position.
+
+### Configuration and persistent data
+
+`configs/kucoin.json` contains the baseline. With the normal launcher, saved dashboard universe changes are loaded from `data/kucoin/settings.json` on subsequent runs. An explicit global `--config PATH` uses that file instead:
+
+```bash
+python -m kucoin_bot --config configs/my-account.json serve
 ```
 
-A derivatives venue can use its CCXT market type and contract symbols, for example:
+The global option goes **before** the subcommand. To start a separate paper experiment:
 
-```powershell
-python main.py --exchange bybit --market-type swap --symbols BTC/USDT:USDT,ETH/USDT:USDT
+```bash
+python -m kucoin_bot init --path configs/experiment.json --data-dir data/experiment
+python -m kucoin_bot --config configs/experiment.json serve --port 8766
 ```
 
-Show NO_TRADE markets:
+Edit the new configuration before first use. Risk, cost, strategy and initial-equity policy are frozen for an existing paper account. A new experiment uses a new directory; old trades are not reinterpreted under new assumptions. The dashboard edits only the universe, and only while flat, paused, and free of competing jobs.
 
-```powershell
-python main.py --show-no-trade
-```
-
-Change account assumptions:
-
-```powershell
-python main.py --equity 25000 --risk-percent 0.5 --min-score 80
-```
-
-After editable installation you can also run:
-
-```powershell
-crypto-engine --help
-```
-
-## Interpreting output
-
-A **CONFIRMED** setup can include:
-
-- LONG or SHORT direction
-- quality score
-- regime and volatility
-- entry zone and reference price
-- structure-aware / ATR stop
-- TP1 at 1R and TP2 at 2R
-- position size and notional value
-- actual vs target account risk
-- reasons that contributed to qualification
-
-A **FORMING** setup is intentionally not given a trade plan. It has not met the confirmation threshold.
-
-The setup score is a rules score, **not a probability of profit**.
-
-## Backtesting
-
-```powershell
-python run_backtest.py
-```
-
-The quick backtest now uses the same decision rules as the market scanner. It is still a short-window smoke test; use the historical research pipeline for serious validation.
-
-## Architecture
+Default paths:
 
 ```text
-Exchange data (CCXT)
-        |
-Data validation
-        |
-Indicators
-        |
-Market regime + structure
-        |
-Setup evaluator / score
-        |
-Trade planner + risk sizing
-        |
-Scanner / ranked setups
+data/kucoin/accounts.sqlite3    Paper and live accounts, separately namespaced
+data/kucoin/settings.json      Saved workstation configuration
+data/kucoin/history/           Checksummed KuCoin futures history
+data/kucoin/research/          Unique research runs and frozen inputs
+data/kucoin/backups/           Verified database backups
 ```
 
-Core packages live under `src/trading_bot/`:
+The data directory is excluded from Git. It must be on a local filesystem with working OS locks. Use one account writer; do not launch competing live processes or treat copied databases as interchangeable active ledgers.
 
-- `analysis/` indicators and market structure
-- `assisted/` immutable approval intents and authenticated preparation boundaries
-- `backtesting/` legacy and scanner-aligned simulation
-- `decision/` shared decision path used by scanner and research
-- `data/` market data normalization, validation, pagination, and historical storage
-- `exchanges/` public exchange adapters
-- `execution/` managed orders, reconciliation, live guard, kill switch, and operator execution CLI
-- `paper/` simulated broker, portfolio risk, journal, and replay
-- `planning/` entry/stop/target planning
-- `research/` multi-dataset historical experiments
-- `risk/` position sizing and controls
-- `scanner/` multi-market scanning
-- `strategies/` testable strategy rules
-- `web/` local research dashboard
+## Command-line workflows
 
+```bash
+# Offline configuration/dependency check
+python -m kucoin_bot doctor
 
-## Web dashboard
+# Public API compatibility check; no credentials or orders
+python -m kucoin_bot doctor --public
 
-Install and run the local read-only dashboard:
+# Supported futures contracts and read-only signals
+python -m kucoin_bot markets
+python -m kucoin_bot scan --symbol XBTUSDTM --output data/scan.json
 
-~~~powershell
-python -m pip install -e ".[web]"
-python -m uvicorn trading_bot.web.app:app --host 127.0.0.1 --port 8000
-~~~
+# Prepare an exact UTC interval plus required warmup
+python -m kucoin_bot history --symbol XBTUSDTM --start 2025-01-01 --end 2026-01-01
 
-Open http://127.0.0.1:8000. The dashboard can stage and dry-run assisted plans and display read-only live-execution status, but it cannot arm or submit live orders.
+# Historical research; a fresh output directory is created automatically
+python -m kucoin_bot research --symbol XBTUSDTM --start 2025-01-01 --end 2026-01-01
+python -m kucoin_bot research --symbol XBTUSDTM --start 2025-01-01 --end 2026-01-01 --offline
 
-## Multi-year historical research
+# Read the existing ledger or create a consistent backup
+python -m kucoin_bot status
+python -m kucoin_bot backup --output data/backups/before-upgrade.sqlite3
+```
 
-Download candles once and keep them locally under data/history/:
+The standalone `scan` command sizes each candidate against a hypothetical flat paper account; it does not read or mutate live capital. Use the running paper worker or live runner for actual portfolio admission.
 
-~~~powershell
-crypto-research download --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT,SOL/USDT --timeframes 1h,4h --start 2022-01-01 --end 2026-11-01
-~~~
+History boundaries must align to the largest configured context candle (four hours by default); date-only inputs mean midnight UTC. Missing history is an explicit failure. Funding requires sourced historical settlement marks and an exact-symbol input file; see the [research guide](docs/RESEARCH.md).
 
-Run the scanner-aligned strategy over those local datasets:
+### Live operation
 
-~~~powershell
-crypto-research backtest --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT,SOL/USDT --timeframes 1h,4h --min-score 70 --risk-percent 1 --fee-rate 0.001 --slippage-bps 5 --export data/processed/research_summary.csv
-~~~
+The CLI supports authenticated `live preflight`, `live status`, `live run`, `live watch` and `live recover`. This is actual order-capable code, not a simulated exchange switch. `live run` requires process credentials and the exact acknowledgement documented in [operations](docs/OPERATIONS.md).
 
-Spot research is long-only. Non-spot research can evaluate both LONG and SHORT setups. Research output includes trade count, return, drawdown, win rate, profit factor, average P&L, average R, and setup-score diagnostics.
+Preflight requires a supported Classic account, one-way positions, confirmed isolated mode, a globally flat dedicated account and no unrelated orders. It will not silently switch margin/account modes, select UTA endpoints, or touch another trader's position. Eligibility for KuCoin Futures must be verified separately for the real account and jurisdiction.
 
+Native stop and target orders are installed sequentially after entry reconciliation. They are not an atomic bracket. If the original mutation outcome is unknown, the bot reconciles its original client ID; it does not blindly resend an entry. A halt can coexist with continued protection management. The operations guide explains shutdown, safety watch, and recovery.
 
-## Out-of-sample evaluation
+## Docker
 
-Use explicit chronological cutoffs so later periods stay unseen during development:
+```bash
+docker compose up --build -d
+```
 
-~~~powershell
-crypto-research oos --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT --timeframes 1h --train-cutoff 2024-01-01 --validation-cutoff 2025-01-01 --min-score 70 --export data/processed/oos.csv
-~~~
+Open **http://127.0.0.1:8765**. The image runs as an unprivileged user, has a read-only root filesystem in Compose, and stores state in the dedicated `futures-data` volume. It starts a single paused paper workstation and receives no trading credentials.
 
-The output is split into TRAIN, VALIDATION, and TEST periods using the same scanner-aligned rules and cost assumptions.
+```bash
+docker compose logs --tail=100
+docker compose down
+```
 
-## Walk-forward stability
+Do not remove the persistent volume unless you intend to delete its accounts/history. Native live exchange orders are independent of this paper container.
 
-Run rolling fixed-parameter train/test windows:
+## Verification
 
-~~~powershell
-crypto-research walk-forward --exchange kucoin --market-type spot --symbols BTC/USDT --timeframes 1h --train-bars 8760 --test-bars 2160 --step-bars 2160 --min-score 70 --export data/processed/walk_forward.csv
-~~~
+```bash
+python -m pip install -r requirements-dev.txt -e .
+python -m ruff check .
+python -m pytest -q
+python -m playwright install chromium
+python tests/browser_smoke.py
+```
 
-This is a stability test, not parameter optimization. Parameter selection per training window is a later research layer.
+The browser integration uses the real dashboard, API, worker and SQLite database with a synthetic venue. Its screenshots are test evidence, not trading performance. CI covers Python 3.12/3.13 on Linux and Windows, browser workflows, and the packaged Docker image. No CI job receives trading credentials or sends a real order.
 
+See [rebuild review and readiness](docs/REBUILD_REVIEW.md) for the corrected issues, proof boundaries and rollout criteria, and [KuCoin API notes](docs/KUCOIN_API.md) for official endpoint references. The [validation record](docs/VALIDATION.md) separates checks actually run from checks requiring a real deployment.
 
-## Paper trading
+## Migration from the old bot
 
-Replay the shared decision engine through the simulated broker using a local historical dataset:
+Use a separate checkout or backup the old source and data before replacing it. The old `trading_bot` modules, multi-venue configuration, spot account semantics and launch aliases are intentionally absent from this replacement. Legacy journals are rejected rather than imported as futures positions. The old source remains in Git history and prior branches; no old paper balance becomes real KuCoin collateral.
 
-~~~powershell
-crypto-paper replay --exchange kucoin --market-type spot --symbol BTC/USDT --timeframe 1h --equity 10000 --risk-percent 1 --min-score 70
-~~~
-
-Inspect the SQLite journal:
-
-~~~powershell
-crypto-paper status --journal data/paper/paper_trading.db
-~~~
-
-Verify that paper execution and historical backtesting use the same fill assumptions:
-
-~~~powershell
-crypto-paper compare --exchange kucoin --market-type spot --symbol BTC/USDT --timeframe 1h --min-score 70
-~~~
-
-The paper broker models pending-entry expiry, fees, slippage, stop/TP2 exits, duplicate exposure protection, portfolio open-risk limits, position tracking, realized/unrealized P&L, and persistent orders/trades. Local paper state is stored under data/paper/ and is ignored by Git.
-
-
-## Multi-timeframe scanning
-
-The scanner can require one or more higher-timeframe regimes to agree with the primary setup direction. This is a qualification gate; it does not add points to the strategy score.
-
-Example: scan 15-minute setups only when both 1-hour and 4-hour trends agree:
-
-~~~powershell
-python main.py --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT,SOL/USDT --timeframe 15m --confirm-timeframes 1h,4h --show-no-trade
-~~~
-
-Behavior:
-
-- Primary LONG + all higher timeframes BULL_TREND -> primary status is preserved.
-- Primary SHORT + all higher timeframes BEAR_TREND -> primary status is preserved.
-- Any opposite higher-timeframe trend -> NO_TRADE and no trade plan.
-- RANGE, UNKNOWN, or unavailable higher-timeframe context -> a primary CONFIRMED setup is downgraded to FORMING.
-- The original rule score is preserved so the effect of the filter can be measured independently.
-
-The browser dashboard exposes the same higher-timeframe confirmation controls.
-
-
-## Dynamic market universe
-
-Instead of hard-coding symbols, the scanner can discover markets from the selected exchange and rank the liquid candidates before analysis.
-
-Example:
-
-~~~powershell
-python main.py --exchange kucoin --market-type spot --auto-universe --quote-currencies USDT --max-markets 20 --min-quote-volume 5000000 --timeframe 15m --confirm-timeframes 1h,4h
-~~~
-
-Auto-universe selection:
-
-- uses CCXT market metadata instead of parsing exchange-specific symbol strings
-- keeps the requested market type and quote currencies
-- excludes markets explicitly marked inactive
-- requires measurable 24h quote volume
-- ranks candidates by 24h quote volume
-- can optionally reject markets above a ticker bid/ask spread threshold
-- caps the final universe before OHLCV scanning
-- leaves manual `--symbols` mode available as an override
-
-Optional spread filtering is a coarse liquidity screen only. Ticker bid/ask fields are not a replacement for order-book data and should not be used as the live execution spread model.
-
-The web dashboard exposes the same manual/auto universe choice and filters.
-
-
-## Scanner alerts
-
-Scanner results can emit structured alerts without coupling the strategy engine to a specific messaging platform.
-
-Example with console and JSONL sinks:
-
-~~~powershell
-python main.py --exchange kucoin --market-type spot --auto-universe --timeframe 15m --confirm-timeframes 1h,4h --alert-sinks console,jsonl --alert-cooldown-minutes 60
-~~~
-
-Generic webhook delivery:
-
-~~~powershell
-$env:TRADING_ALERT_WEBHOOK_URL="https://example.invalid/webhook"
-python main.py --alert-sinks webhook
-~~~
-
-Alert behavior:
-
-- CONFIRMED setups alert by default.
-- FORMING alerts are opt-in with `--alert-forming`.
-- scan failures can emit operational alerts.
-- a persistent SQLite ledger suppresses repeated identical alerts across process restarts.
-- console, JSONL and generic JSON webhook sinks are supported.
-- local alert state is stored under `data/alerts/` and ignored by Git.
-
-Webhook URLs are supplied at runtime or through environment variables and are not stored in the repository.
-
-
-## Strategy variants
-
-The decision engine now has a strategy registry. **Trend continuation remains the default production/research candidate.** The other strategies are opt-in research candidates and are not assumed profitable.
-
-Available strategy names:
-
-- `trend_continuation` — existing trend-following setup scorer.
-- `breakout_retest` — looks for a recent break of structure followed by a controlled retest/hold.
-- `range_mean_reversion` — only activates in RANGE regimes near support/resistance with reversal confirmation.
-
-Scan one strategy:
-
-~~~powershell
-python main.py --exchange kucoin --market-type spot --auto-universe --timeframe 15m --confirm-timeframes 1h,4h --strategies breakout_retest
-~~~
-
-Evaluate multiple candidates and let the decision engine select the highest-qualified setup:
-
-~~~powershell
-python main.py --strategies trend_continuation,breakout_retest,range_mean_reversion
-~~~
-
-Research candidates independently:
-
-~~~powershell
-crypto-research backtest --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT,SOL/USDT --timeframes 1h --strategies breakout_retest --export data/processed/breakout_retest.csv
-~~~
-
-Or compare candidate selection behavior:
-
-~~~powershell
-crypto-research backtest --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT,SOL/USDT --timeframes 1h --strategies trend_continuation,breakout_retest,range_mean_reversion --export data/processed/multi_strategy.csv
-~~~
-
-Historical trades record the selected strategy, and batch output includes the resulting strategy mix. Paper orders/trades also persist strategy identity. Existing SQLite paper journals are migrated in place by adding the strategy column.
-
-Adding a strategy to the registry does **not** promote it to live use. Each candidate still needs multi-year, out-of-sample, walk-forward and paper validation.
-
-
-## Parameter experiments
-
-Parameter experiments are **TRAIN-only research runs**. They do not rank or promote a winner, and they never require using validation/test data to generate the experiment table.
-
-An example grid is included at:
-
-~~~text
-configs/experiments/trend_continuation_v1.json
-~~~
-
-Run it against local historical data:
-
-~~~powershell
-crypto-research experiment --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT,SOL/USDT --timeframes 1h --strategies trend_continuation --train-end 2025-01-01 --grid configs/experiments/trend_continuation_v1.json --export data/processed/trend_experiments.csv
-~~~
-
-Supported grid paths include:
-
-- `min_confirmed_score`
-- `entry_valid_bars`
-- `decision_lookback`
-- `planner.atr_stop_multiplier`
-- `planner.structure_buffer_atr`
-- `planner.entry_zone_atr`
-- `planner.max_structure_stop_atr`
-- `planner.max_notional_percent`
-- `planner.reward_to_risk_1`
-- `planner.reward_to_risk_2`
-- `strategy.<strategy_name>.<parameter>`
-
-For example:
-
-~~~json
-{
-  "min_confirmed_score": [60, 70, 80],
-  "planner.atr_stop_multiplier": [1.5, 2.0, 2.5],
-  "planner.reward_to_risk_2": [1.5, 2.0, 2.5],
-  "strategy.trend_continuation.volume_ratio_threshold": [1.0, 1.1, 1.25]
-}
-~~~
-
-Each experiment row includes a deterministic experiment ID, the exact grid values, the full effective configuration, TRAIN window, trade count, return, drawdown, win rate, profit factor, average P&L, average R, and strategy mix.
-
-The grid is capped at 500 combinations by default to prevent accidental combinatorial explosions. A parameter combination that looks good on TRAIN still has to survive untouched validation, test, walk-forward, and paper-trading gates before it can be promoted.
-
-
-## Continuous paper service
-
-The paper broker can now run continuously against live public market data while keeping all execution simulated.
-
-Run one cycle first:
-
-~~~powershell
-crypto-paper daemon --exchange kucoin --market-type spot --symbols BTC/USDT,ETH/USDT,SOL/USDT --timeframe 15m --confirm-timeframes 1h,4h --strategies trend_continuation --once
-~~~
-
-Run continuously with a dynamic liquid-market universe:
-
-~~~powershell
-crypto-paper daemon --exchange kucoin --market-type spot --auto-universe --quote-currencies USDT --max-markets 20 --min-quote-volume 5000000 --timeframe 15m --confirm-timeframes 1h,4h --strategies trend_continuation --interval-seconds 60
-~~~
-
-Inspect persisted state:
-
-~~~powershell
-crypto-paper status
-~~~
-
-Continuous paper state is stored separately from historical replay by default:
-
-~~~text
-data/paper/continuous_paper.db
-~~~
-
-The service:
-
-- restores pending orders, open paper positions, realized P&L, and paid fees after restart
-- checkpoints the last processed closed candle for every managed market
-- never processes the same closed candle twice after a clean restart
-- records each strategy/signal/candle decision once so repeated scans do not resubmit the same setup
-- continues managing open/pending markets even if they later fall out of the dynamic scan universe
-- isolates individual market-data failures instead of abandoning every paper position
-- retries later service cycles after transient cycle failures
-- rejects naked SHORT simulation on spot markets
-- preserves open/pending paper state when the daemon is stopped
-- locks exchange, market type, timeframe, starting equity, fee rate, and slippage assumptions to the journal so a restart cannot silently reinterpret existing positions
-
-Use a new journal if those locked assumptions need to change.
-
-The local web dashboard has a read-only continuous-paper section showing pending/open state, realized P&L, recent trades, checkpoints, and signal decisions. The dashboard does not start, stop, approve, or place orders.
-
-Stopping the daemon does not liquidate paper positions. That is intentional: restart behavior must resemble a persistent trading service rather than a disposable backtest.
-
-
-## Portfolio risk v2
-
-The continuous paper service now enforces restart-persistent portfolio safeguards before accepting new risk.
-
-Default limits:
-
-- maximum total open risk: 3% of equity
-- maximum per-symbol risk: 1.5%
-- maximum gross notional: 200% of equity
-- maximum correlated risk bucket: 2%
-- correlation threshold: 0.75
-- maximum daily loss: 2%
-- maximum weekly loss: 5%
-- maximum drawdown from peak equity: 10%
-- maximum open positions: 5
-- maximum pending orders: 5
-
-Daily, weekly, and drawdown breaches latch a portfolio risk halt. A halt cancels pending entry orders and blocks new positions; existing open positions continue to be managed by their existing stop/target rules rather than being force-liquidated.
-
-Correlation checks fail closed by default. If an existing exposure requires correlation data and enough aligned return history cannot be computed, the new order is rejected. The paper daemon can explicitly relax this with `--allow-missing-correlation-data`, but that should be treated as a research override rather than the production default.
-
-Inspect the persistent risk state:
-
-~~~powershell
-crypto-paper risk-status --journal data/paper/continuous_paper.db
-~~~
-
-A halted account must be reset intentionally:
-
-~~~powershell
-crypto-paper risk-reset --journal data/paper/continuous_paper.db --confirm RESET
-~~~
-
-The reset command refuses to act on stale risk state by default. Run the paper daemon once first so current marks/equity are evaluated, then reset only after the halt cause has been reviewed.
-
-The dashboard paper-service section also shows whether portfolio risk is OK or HALTED, the halt reason, last evaluated equity, and peak equity.
-
-The continuous paper service uses the same scanner hierarchy and market-quality gates as interactive scans: higher-timeframe regime confirmation, optional lower-timeframe entry confirmation, liquid-market filtering, spread filtering, and minimum-history preflight.
-
-
-## Assisted trading v1
-
-The local dashboard can now stage a **server-generated** confirmed setup into a persistent approval queue. The browser never supplies its own entry, stop, target, size, or risk plan; staging rescans the selected market on the server and hashes the resulting immutable plan.
-
-Workflow:
-
-1. Scan markets.
-2. A CONFIRMED setup can be **Staged**.
-3. The intent is persisted with the source closed-candle time, strategy, score, complete risk plan, deterministic fingerprint, and SHA-256 plan hash.
-4. The operator enters an approval actor and chooses **Approve** or **Reject**.
-5. Approval passes through the broker-adapter capability gate.
-6. The current adapter is **DRY RUN only** and returns an execution receipt without contacting an exchange.
-
-The assisted database defaults to:
-
-~~~text
-data/assisted/assisted.db
-~~~
-
-and is ignored by Git. It can be overridden with the `TRADING_ASSISTED_DB` environment variable.
-
-Safety properties:
-
-- only CONFIRMED scanner results with a complete trade plan can be staged
-- the signal candle timestamp is stored as intent provenance
-- duplicate signal + plan combinations are suppressed
-- intents expire after their approval window
-- plan JSON is verified against its persisted hash whenever it is loaded
-- spot SHORT intents fail broker capability checks
-- rejected or expired intents cannot later be approved
-- approval and execution receipt are separate audit records
-- the dry-run adapter advertises `live_execution = false`
-- no exchange API keys, authenticated endpoints, or external orders are used in this phase
-
-This does **not** mean authenticated assisted trading is complete. Real broker authentication, idempotent live order submission, partial-fill handling, exchange reconciliation, and kill-switch integration remain later phases.
-
-
-## Authenticated broker boundary
-
-Version 0.13 introduces an authenticated CCXT broker **preparation boundary**. It is intentionally not a live order adapter yet.
-
-Credentials are loaded from process environment variables only. For an exchange id such as `kucoin`, the default names are:
-
-~~~text
-TRADING_KUCOIN_API_KEY
-TRADING_KUCOIN_SECRET
-TRADING_KUCOIN_PASSWORD   # optional unless the exchange requires it
-TRADING_KUCOIN_UID        # optional unless the exchange requires it
-~~~
-
-Credential values are excluded from dataclass representations so accidental object logging does not print secrets. The adapter also calls CCXT's required-credential validation when available.
-
-The authenticated adapter currently supports:
-
-- exchange credential construction without writing secrets to the repository
-- CCXT required-credential checks
-- explicit, opt-in private read probe through `fetch_balance`
-- market loading before order preparation
-- exchange amount/price precision formatting
-- amount, price, and notional/cost minimum and maximum checks
-- market-active validation
-- market-type and LONG/SHORT capability gates
-- deterministic client-order id derived from the assisted intent id
-
-The low-level `AuthenticatedCCXTBrokerAdapter.execute()` method remains intentionally hard-disabled. Live submission is instead routed through `ManagedLiveBrokerAdapter`, which combines this preparation layer with persistent order management, CCXT reconciliation, the live execution guard, and the kill switch.
-
-This boundary follows CCXT's current credential, market-loading, precision, and limit model.
-
-
-## Order management v1
-
-Version 0.14 adds a persistent normalized order-state manager. It still uses a no-network gateway; live exchange submission remains disabled.
-
-Managed order states:
-
-~~~text
-PREPARED
-  -> SUBMITTING
-      -> SUBMITTED
-      -> REJECTED
-      -> UNKNOWN
-SUBMITTED
-  -> PARTIALLY_FILLED
-  -> FILLED
-  -> CANCEL_PENDING
-      -> CANCELLED
-      -> UNKNOWN
-UNKNOWN
-  -> reconciliation only
-~~~
-
-Important safety behavior:
-
-- `intent_id` and `client_order_id` are unique so the same approved plan cannot create multiple managed orders.
-- An order is persisted as `SUBMITTING` **before** the gateway call.
-- If submission raises after the exchange may have accepted the request, the order becomes `UNKNOWN`.
-- `UNKNOWN` orders cannot be submitted again. They must be reconciled by exchange order id or client-order id first.
-- Reconciliation can recover an order that actually existed despite a network timeout.
-- Partial fills, full fills, cancellations, and terminal states are persisted.
-- All state transitions are written to an order-event audit log.
-- Compare-and-swap style transition checks reject stale/concurrent state changes.
-- Active orders survive process restart through SQLite persistence.
-
-Local state defaults to:
-
-~~~text
-data/orders/orders.db
-~~~
-
-and is ignored by Git.
-
-Dry-run flows still use `InMemoryOrderGateway` / `ImmediateFillOrderGateway`. The guarded live path uses `CCXTOrderGateway` behind the same persistent order manager.
-
-
-## Assisted managed orders
-
-Version 0.15 connects the dry-run assisted approval workflow to the persistent order manager.
-
-When an intent is approved in the dashboard:
-
-1. the immutable intent is approved and audited;
-2. a `PreparedOrder` is created using the approved entry and position size;
-3. the order is persisted in `data/orders/orders.db`;
-4. the order passes through the normalized order state machine;
-5. the current `ImmediateFillOrderGateway` fills it locally without network access;
-6. the assisted execution receipt records the managed dry-run external id;
-7. the dashboard exposes the resulting managed order.
-
-This makes the dry-run product exercise the same persistence/idempotency boundary that future exchange execution will use, instead of bypassing order management.
-
-The managed dry-run dashboard path still does **not** contact an exchange for order placement. It uses the local immediate-fill gateway. Live exchange submission, when deliberately enabled, is a separate CLI-only path through `ManagedLiveBrokerAdapter`.
-
-
-## Guarded live execution v1
-
-Version 0.16 implements the requested execution sequence from gateway through guarded live submission.
-
-### What is complete
-
-1. **Real CCXT order gateway** — unified create/fetch/open-order/cancel handling with capability checks and fallback order lookups.
-2. **Exchange order normalization** — CCXT `open`, `closed`, `canceled`, filled quantity, average price and unknown states map into the persistent managed-order state machine.
-3. **clientOrderId / idempotency** — each intent gets a deterministic `tb-...` client order ID. Live submission fails closed if the market does not advertise client-order-ID support.
-4. **Submit / fetch / cancel** — submissions are persisted as `SUBMITTING` before the exchange call; unverifiable submission or cancellation becomes `UNKNOWN`.
-5. **Partial fills** — reconciliation persists filled amount, remaining amount, average fill price, partial-fill and terminal fill state.
-6. **Bot ↔ exchange reconciliation** — local active orders are reconciled against exchange state, while bot-tagged exchange orders missing from the local ledger are treated as dangerous orphans.
-7. **Kill switch** — the persistent halt is latched before cancellation attempts, survives restart, blocks new submissions, and requires an explicit reset.
-8. **Live order submission** — available only through the guarded operator CLI after all required gates pass.
-
-### Live safety gates
-
-A new live entry is accepted only when all of the following are true:
-
-- the assisted intent is already `APPROVED` and has not expired
-- `TRADING_LIVE_EXECUTION=ENABLED` is present on the execution host
-- the live ledger is bound to the intended exchange and market type
-- persistent live execution has been explicitly armed with `ARM_LIVE`
-- there are no unresolved `UNKNOWN`, `SUBMITTING`, or `CANCEL_PENDING` managed orders
-- an immediate exchange reconciliation preflight has no missing local orders, reconciliation errors, or bot-tagged orphan orders
-- the exchange advertises deterministic `clientOrderId` support for the market
-- the exchange advertises attached stop-loss and take-profit support
-- the immutable setup contains both `stop_loss` and `take_profit_2`
-- exchange precision and amount/price/notional limits pass
-- the market is currently **spot**
-- the operator supplies the exact `SUBMIT_LIVE` confirmation token
-
-Live state uses a separate default database:
-
-~~~text
-data/orders/live_orders.db
-~~~
-
-The ledger binds itself to one exchange + market type. A KuCoin spot ledger cannot later be silently reused as a Bybit swap ledger.
-
-### Current live scope
-
-Live submission is deliberately **spot LONG only** in v0.16. Contract preparation understands CCXT `contractSize` and converts the planner's base-asset risk size into contract quantity, but swap/futures submission remains disabled until leverage, margin mode, and position mode are explicitly controlled and verified. CCXT exposes those settings separately from order creation, so inheriting stale exchange settings is not acceptable.
-
-The kill switch cancels locally managed open entry orders. It does **not** flatten an already filled position. Live entries therefore require exchange-supported attached stop-loss and take-profit protection before they can be submitted.
-
-### Operator workflow
-
-Credentials remain environment-only. For KuCoin, for example:
-
-~~~powershell
-$env:TRADING_KUCOIN_API_KEY="..."
-$env:TRADING_KUCOIN_SECRET="..."
-$env:TRADING_KUCOIN_PASSWORD="..."
-~~~
-
-First verify private authenticated access:
-
-~~~powershell
-crypto-execution probe --exchange kucoin --market-type spot
-~~~
-
-Inspect execution state:
-
-~~~powershell
-crypto-execution status
-~~~
-
-Reconcile exchange state before arming:
-
-~~~powershell
-crypto-execution reconcile --exchange kucoin --market-type spot
-~~~
-
-Enable the host-level live gate and arm the bound ledger:
-
-~~~powershell
-$env:TRADING_LIVE_EXECUTION="ENABLED"
-
-crypto-execution arm --actor Danny --confirm ARM_LIVE --exchange kucoin --market-type spot
-~~~
-
-Stage a confirmed setup from the dashboard, but **do not click the dashboard Approve button** for a live trade; that button intentionally runs the managed dry-run path. Approve the staged intent for live use from the operator CLI:
-
-~~~powershell
-crypto-execution approve-intent --intent-id <INTENT_ID> --actor Danny
-~~~
-
-Then submit that exact approved intent:
-
-~~~powershell
-crypto-execution live-submit-intent --intent-id <INTENT_ID> --exchange kucoin --market-type spot --confirm SUBMIT_LIVE
-~~~
-
-The live-submit command performs another exchange reconciliation immediately before order creation. If that preflight is unresolved, it latches the halt and refuses the order.
-
-Reconcile afterward or whenever exchange state may have changed:
-
-~~~powershell
-crypto-execution reconcile --exchange kucoin --market-type spot
-~~~
-
-Emergency stop:
-
-~~~powershell
-crypto-execution trip --actor Danny --reason "manual emergency stop" --exchange kucoin --market-type spot
-~~~
-
-The local halt is persisted before exchange cancellation is attempted, so a credential or network failure cannot leave new submissions enabled.
-
-After investigating the cause, reset leaves the system **disarmed**:
-
-~~~powershell
-crypto-execution reset-halt --actor Danny --confirm RESET_HALT
-~~~
-
-Reconcile again and explicitly arm before any later live submission.
-
-### What this does not mean
-
-Version 0.16 is **not autonomous live trading**. The scanner does not automatically call the live adapter. The web dashboard has no live-submit controls. Continuous WebSocket execution, live account/position risk reconciliation, explicit derivatives leverage/margin/position-mode controls, monitoring/alerting, and VPS/Docker deployment remain separate work.
+A safe rollout starts with installation and public compatibility checks, then historical research and forward paper observations. Account-specific live commissioning is a separate step after those results and failure/recovery procedures have been reviewed. This repository contains a functioning implementation of the trading hypothesis; the evidence needed to adopt that hypothesis is still to be collected.
