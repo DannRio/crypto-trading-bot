@@ -166,10 +166,54 @@ def test_candle_pagination_closed_ohlc_order_and_reversed_pages():
 
     with client(route) as api:
         rows = api.candles("XBTUSDTM", minutes, start, end, require_contiguous=True)
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert len(rows) == 501 and rows[0].timestamp == start
     assert (rows[0].open, rows[0].high, rows[0].low, rows[0].close) == (100, 110, 90, 105)
     assert rows[-1].timestamp + interval == end
+
+
+@pytest.mark.parametrize("bars", [300, 501])
+@pytest.mark.parametrize("return_latest", [False, True])
+def test_candle_history_survives_server_cap_of_200_rows(bars, return_latest):
+    minutes, interval = 15, 900000
+    end = NOW - NOW % interval
+    start = end - bars * interval
+    calls = []
+
+    def route(request):
+        first, last = int(request.url.params["from"]), int(request.url.params["to"])
+        calls.append((first, last))
+        available = [[t, 100, 110, 90, 105, 5, 500] for t in range(first, last + 1, interval)]
+        capped = available[-200:] if return_latest else available[:200]
+        return response(list(reversed(capped)))
+
+    with client(route) as api:
+        rows = api.candles("XBTUSDTM", minutes, start, end, require_contiguous=True)
+
+    assert [row.timestamp for row in rows] == list(range(start, end, interval))
+    assert len(calls) == (bars + 199) // 200
+    assert all(last - first + 1 <= 200 * interval for first, last in calls)
+    assert calls[0][0] == start and calls[-1][1] == end - 1
+    assert all(next_first == last + 1 for (_, last), (next_first, _) in zip(calls, calls[1:]))
+
+
+def test_candle_pagination_keeps_a_real_gap_at_page_boundary_visible():
+    minutes, interval = 15, 900000
+    end = NOW - NOW % interval
+    start = end - 501 * interval
+    missing = start + 200 * interval
+
+    def route(request):
+        first, last = int(request.url.params["from"]), int(request.url.params["to"])
+        available = [[t, 100, 110, 90, 105, 5, 500] for t in range(first, last + 1, interval) if t != missing]
+        return response(available[:200])
+
+    with client(route) as api:
+        rows = api.candles("XBTUSDTM", minutes, start, end)
+        assert len(rows) == 500
+        assert missing not in {row.timestamp for row in rows}
+        with pytest.raises(DataIntegrityError, match="Missing closed candle intervals"):
+            api.candles("XBTUSDTM", minutes, start, end, require_contiguous=True)
 
 
 def test_unclosed_candle_excluded_and_gap_rejected_when_requested():

@@ -30,6 +30,9 @@ BASE_URL = "https://api-futures.kucoin.com"
 _SYMBOL = re.compile(r"^[A-Z0-9_]{2,40}$")
 _CLIENT_OID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 _GRANULARITIES = {1, 5, 15, 30, 60, 120, 240, 480, 720, 1440, 10080}
+# Stay below Classic's documented 500-row upper bound so a server that
+# caps responses at 200 cannot truncate an otherwise complete page.
+_CANDLE_PAGE_SLOTS = 200
 
 
 class KucoinError(RuntimeError):
@@ -425,7 +428,7 @@ class KucoinClient:
         if (end_ms - start_ms) / interval > 500_000:
             raise ValueError("Download at most 500,000 candles in one job")
         while cursor < cutoff:
-            page_end = min(cutoff - 1, cursor + 500 * interval - 1)
+            page_end = min(cutoff - 1, cursor + _CANDLE_PAGE_SLOTS * interval - 1)
             rows = _array(
                 self._request(
                     "GET",

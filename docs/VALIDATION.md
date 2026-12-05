@@ -2,6 +2,18 @@
 
 This record separates executed checks from commissioning work. It is not a claim of profitable trading or certified production readiness.
 
+## Scanner repair validated on December 5, 2026
+
+The complete local suite now passes **250 tests**, with Ruff and JavaScript syntax checks passing. The upstream Starlette test-client deprecation warning remains non-failing.
+
+Controlled responses capped at 200 candles reproduced the reported `BLOCKED / UNKNOWN` pattern: the old 500-slot request window returned only 200 of the required 300 candles. Conservative 200-slot pagination retrieves all 300 without reducing the strategy's warmup requirement. Regression coverage includes oldest/newest truncation, reversed response order, 300/501-bar ranges, real gaps at page boundaries, and real-adapter/scanner/evaluator integration over 1 and 25 synthetic markets. Restoring the old 500-slot behavior in-process causes the successful-scan integration cases to fail with `Need 300 15m candles; received 200`.
+
+A separate reproduced boundary race is also corrected: one bounded catch-up fetch refreshes only the frames that closed during retrieval. A further boundary crossing still blocks, and explicit historical decision times remain deterministic. Per-timeframe download observations expose requested boundaries and received/required counts; they never bypass continuity, freshness or indicator checks.
+
+The browser integration now also checks inline failure reasons, the unavailable-contract summary, history-count details, diagnostic JSON export and recovery after complete data returns. The CI run for the exact repair commit provides the browser/Windows/container execution result. Local synthetic tests are not a live KuCoin compatibility result.
+
+The user's screenshot alone did not expose its exact reason. The truncated-response defect is proven under the controlled fixture; confirming it as the cause on the user's machine requires the actual scan reason or a successful post-update scan. Public exchange sampling from this environment was denied, and no access restriction was bypassed. No strategy threshold was relaxed and no real order was placed.
+
 ## Executed locally during the rebuild
 
 Environment: Linux, Python 3.12.16, using the installed runtime libraries and the development test tools. The complete application tests passed **231 cases** before publishing the review branch.

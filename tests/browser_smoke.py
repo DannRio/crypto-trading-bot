@@ -92,9 +92,32 @@ def main():
                     expect(page.locator("#signals-body")).to_contain_text("READY", timeout=15000)
                     page.locator(".signal-open[data-symbol=XBTUSDTM]").click()
                     expect(page.locator("#signal-detail")).to_contain_text("ESTIMATED STOP LOSS")
+                    expect(page.locator("#signal-detail")).to_contain_text("300 / 300")
                     page.locator("#status-filter").select_option("BLOCKED")
                     expect(page.locator("#signals-body")).not_to_contain_text("READY")
                     page.locator("#status-filter").select_option("")
+                    # A shared history failure must be visible without opening Inspect.
+                    missing_history = Path(folder, "insufficient_history")
+                    missing_history.touch()
+                    page.locator("#signals [data-command=scan]").click()
+                    expect(page.locator("#signals-body")).to_contain_text(
+                        "Need 300 15m candles; received 200", timeout=15000
+                    )
+                    expect(page.locator("#scan-diagnostics")).to_contain_text("3 of 3 contracts unavailable")
+                    expect(page.locator("#signals-body")).to_contain_text("Analysis unavailable")
+                    expect(page.locator("#signals-body")).not_to_contain_text("No entry event")
+                    expect(page.locator("#signal-detail")).to_contain_text("200 / 300")
+                    with page.expect_download() as scan_download:
+                        page.locator("#export-scan").click()
+                    diagnostic = json.loads(Path(scan_download.value.path()).read_text())
+                    assert diagnostic["mode"] == "PAPER"
+                    bad_result = next(r for r in diagnostic["scan"]["results"] if r["symbol"] == "XBTUSDTM")
+                    assert bad_result["reasons"] == ["Need 300 15m candles; received 200"]
+                    assert [h["received_bars"] for h in bad_result["history"]] == [200, 200, 200]
+                    assert "account" not in diagnostic
+                    missing_history.unlink()
+                    page.locator("#signals [data-command=scan]").click()
+                    expect(page.locator("#signals-body")).to_contain_text("READY", timeout=15000)
                     page.get_by_role("link", name="Overview", exact=True).click()
                     page.locator("#start-paper").click()
                     expect(page.locator("#positions-body")).to_contain_text("XBTUSDTM", timeout=15000)

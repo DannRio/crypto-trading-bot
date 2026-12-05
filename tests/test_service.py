@@ -9,6 +9,7 @@ from kucoin_bot.config import Settings
 from kucoin_bot.domain import Direction, Quote, RiskSnapshot, Signal, dec, primitive
 from kucoin_bot.risk import make_plan
 from kucoin_bot.service import Runtime, Scanner, VenueClock, parse_date
+from kucoin_bot.signals import evaluate_signal
 from kucoin_bot.storage import Journal
 from test_signals import breakout, instrument
 
@@ -291,6 +292,149 @@ def test_real_scanner_fetches_closed_warmup_and_rechecks_quote_age(stale_by):
         assert outcome["expires_ms"] == at + Settings().risk.max_quote_age_seconds * 1000
 
 
+@pytest.mark.parametrize("received", [0, 200])
+def test_scanner_history_diagnostics_describe_short_or_empty_downloads(received):
+    at, datasets = breakout()
+    datasets[15] = datasets[15][-received:] if received else []
+    market = replace(instrument(), turnover_24h=dec(20_000_000))
+
+    class Client:
+        def contracts(self):
+            return {market.symbol: market}
+
+        def candles(self, symbol, minutes, first, end):
+            return datasets[minutes]
+
+    scanner = Scanner(Client(), Settings())
+    scanner.universe()
+    result = scanner.analyze(market.symbol, RiskSnapshot(dec(10000), dec(10000)), at_ms=at)
+
+    assert result["status"] == "BLOCKED"
+    assert result["signal"]["regime"] == "UNKNOWN"
+    assert result["reasons"] == [f"Need 300 15m candles; received {received}"]
+    assert result["history"] == [
+        {
+            "minutes": minutes,
+            "required_bars": 300,
+            "received_bars": len(rows),
+            "requested_from_ms": at - 300 * minutes * 60000,
+            "requested_to_ms": at,
+            "first_open_ms": rows[0].timestamp if rows else None,
+            "last_open_ms": rows[-1].timestamp if rows else None,
+        }
+        for minutes, rows in datasets.items()
+    ]
+
+
+def boundary_scanner(boundary_minutes, *, final_delay_ms=2):
+    base, datasets = breakout()
+    at = base + boundary_minutes * 60000
+    datasets = {
+        minutes: [
+            replace(bar, timestamp=bar.timestamp + at // (minutes * 60000) * (minutes * 60000) - base)
+            for bar in rows
+        ]
+        for minutes, rows in datasets.items()
+    }
+    market = replace(instrument(), turnover_24h=dec(20_000_000))
+    last = dec(datasets[15][-1].close)
+    clock_values = iter((at - 1, at + 1, at + final_delay_ms, at + final_delay_ms))
+    clock_reads = []
+
+    def clock():
+        value = next(clock_values)
+        clock_reads.append(value)
+        return value
+
+    class Client:
+        def __init__(self):
+            self.calls = []
+            self.quote_calls = 0
+            self.histories = {
+                minutes: [replace(rows[0], timestamp=rows[0].timestamp - minutes * 60000), *rows]
+                for minutes, rows in datasets.items()
+            }
+
+        def contracts(self):
+            return {market.symbol: market}
+
+        def candles(self, symbol, minutes, first, end):
+            self.calls.append((minutes, first, end))
+            return [bar for bar in self.histories[minutes] if first <= bar.timestamp < end]
+
+        def quote(self, symbol):
+            self.quote_calls += 1
+            return Quote(
+                symbol,
+                last - dec(".005"),
+                last + dec(".005"),
+                last,
+                at + final_delay_ms,
+                1_000_000,
+                1_000_000,
+            )
+
+    client = Client()
+    scanner = Scanner(client, Settings(), clock=clock)
+    scanner.universe()
+    return SimpleNamespace(
+        scanner=scanner,
+        client=client,
+        datasets=datasets,
+        at=at,
+        market=market,
+        clock_reads=clock_reads,
+    )
+
+
+@pytest.mark.parametrize("boundary_minutes,refetched", [(15, [15]), (60, [15, 60]), (240, [15, 60, 240])])
+def test_scanner_catches_up_only_frames_that_closed_during_download(boundary_minutes, refetched):
+    env = boundary_scanner(boundary_minutes)
+    result = env.scanner.analyze(env.market.symbol, RiskSnapshot(dec(10000), dec(10000)))
+    expected = evaluate_signal(env.market, env.datasets, Settings(), env.at + 2)
+
+    assert result["status"] == "READY", result["reasons"]
+    assert result["signal"] == primitive(expected)
+    assert [minutes for minutes, _, _ in env.client.calls] == [15, 60, 240, *refetched]
+    assert len(env.clock_reads) == 4  # Initial, post-download, post-catch-up, and plan.
+    assert env.client.quote_calls == 1
+    for observation in result["history"]:
+        duration = observation["minutes"] * 60000
+        end = env.at // duration * duration
+        assert observation["requested_to_ms"] == end
+        assert observation["requested_from_ms"] == end - 300 * duration
+        assert observation["received_bars"] == 300
+        assert observation["first_open_ms"] == end - 300 * duration
+        assert observation["last_open_ms"] == end - duration
+
+
+def test_scanner_does_not_repeat_catch_up_when_another_boundary_is_crossed():
+    env = boundary_scanner(15, final_delay_ms=15 * 60000 + 1)
+    result = env.scanner.analyze(env.market.symbol, RiskSnapshot(dec(10000), dec(10000)))
+
+    assert result["status"] == "BLOCKED"
+    assert result["signal"]["regime"] == "UNKNOWN"
+    assert result["reasons"] == ["Stale 15m history: latest expected closed candle is missing"]
+    assert [minutes for minutes, _, _ in env.client.calls] == [15, 60, 240, 15]
+    assert len(env.clock_reads) == 3
+    assert env.client.quote_calls == 0
+    assert result["history"][0]["requested_to_ms"] == env.at
+    assert result["observed_ms"] == env.at + 15 * 60000 + 1
+
+
+def test_scanner_catch_up_preserves_real_history_gaps():
+    env = boundary_scanner(60)
+    env.client.histories[60].pop(150)
+    result = env.scanner.analyze(env.market.symbol, RiskSnapshot(dec(10000), dec(10000)))
+
+    assert result["status"] == "BLOCKED"
+    assert result["signal"]["regime"] == "UNKNOWN"
+    assert result["reasons"] == ["Need 300 60m candles; received 299"]
+    assert [minutes for minutes, _, _ in env.client.calls] == [15, 60, 240, 15, 60]
+    assert result["history"][1]["received_bars"] == 299
+    assert env.client.quote_calls == 0
+
+
 def test_scanner_unavailable_or_illiquid_contracts_never_request_candles():
     class Client:
         def contracts(self):
@@ -348,6 +492,7 @@ def test_explicit_scanner_asof_remains_deterministic_without_clock_reads():
     at, datasets = breakout()
     market = replace(instrument(), turnover_24h=dec(20_000_000))
     last = dec(datasets[15][-1].close)
+    candle_calls = []
 
     class Client:
         def contracts(self):
@@ -357,6 +502,7 @@ def test_explicit_scanner_asof_remains_deterministic_without_clock_reads():
             raise AssertionError("Explicit as-of scan must not fetch current time")
 
         def candles(self, symbol, minutes, first, end):
+            candle_calls.append((minutes, first, end))
             return datasets[minutes]
 
         def quote(self, symbol):
@@ -367,6 +513,7 @@ def test_explicit_scanner_asof_remains_deterministic_without_clock_reads():
     result = scanner.analyze(market.symbol, RiskSnapshot(dec(10000), dec(10000)), at_ms=at)
     assert result["status"] == "READY"
     assert result["plan"]["created_ms"] == at
+    assert candle_calls == [(minutes, at - 300 * minutes * 60000, at) for minutes in (15, 60, 240)]
 
 
 @pytest.mark.parametrize(

@@ -20,7 +20,7 @@ Sources: [API introduction/domain table](https://www.kucoin.com/docs-new), [API 
 | Exchange time | `GET /api/v1/timestamp` | Bounds synchronization round trip to two seconds and local offset to 30 seconds. Private signing refreshes synchronization at most once per minute. |
 | Executable quote | `GET /api/v1/ticker` | Uses best bid/ask and displayed contract sizes; explicitly converts `ts` nanoseconds to milliseconds. |
 | Mark price | `GET /api/v1/mark-price/{symbol}/current` | Fetches mark separately for each quote. Quote freshness uses the older of ticker and mark timestamps, never the HTTP receive time. |
-| Candles | `GET /api/v1/kline/query` | Uses minute granularity and millisecond ranges. Downloads windows of at most 500 candles, sorts, checks OHLC geometry, deduplicates consistently, removes still-open bars. |
+| Candles | `GET /api/v1/kline/query` | Uses minute granularity and millisecond ranges. Downloads conservative windows of at most 200 candle slots, sorts, checks OHLC geometry, deduplicates consistently, removes still-open bars. The current Classic documentation states a 500-row upper bound; smaller requests also work when responses are capped at 200. |
 | Public funding | `GET /api/v1/contract/funding-rates` | Returns actual event timestamps and signed rates. It does **not** provide a historical mark price or fabricate one. |
 
 **Contract size is not coin size.** `base_quantity = contracts × multiplier`. For a linear contract, `notional_USDT = contracts × multiplier × price`, and directional price P&L is `sign × contracts × multiplier × (exit − entry)`. Use Decimal for monetary arithmetic and floor contract size to the lot increment. Reject budgets smaller than one lot. Price values must lie on the contract's tick grid.

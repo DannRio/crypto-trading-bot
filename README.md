@@ -55,6 +55,8 @@ No API key is needed for these workflows. The dashboard client never loads tradi
 
 `READY` means the specified entry and risk gates passed at the observation time. It is **not a calibrated win probability**. `WATCH` means context is present but the entry event is incomplete; `NO_TRADE` and `BLOCKED` state why no admissible order plan exists. The interface expires stale plans instead of presenting old approvals as current opportunities.
 
+Every scan row displays its reason. A scan with unavailable histories is identified as an analysis failure, not an absence of trading opportunities. **Inspect** shows received/required candle counts and requested boundaries for all timeframes; **Export scan diagnostics** saves the scan and public-data evidence without account balances or credentials. If all contracts are blocked, investigate the common reason before changing strategy thresholds. Scanning more contracts does not guarantee a qualified entry.
+
 The detailed rules and limitations are in [strategy specification](docs/STRATEGY.md), [research guide](docs/RESEARCH.md), and [architecture](docs/ARCHITECTURE.md).
 
 ## Default risk policy

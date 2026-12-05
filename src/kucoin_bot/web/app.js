@@ -30,17 +30,36 @@ function signalState(row){
   if(row.status==="READY" && row.expires_ms && now>=row.expires_ms)return "EXPIRED";
   return row.status || "ERROR";
 }
+function analysisUnavailable(row){
+  return row.status==="ERROR" || (row.status==="BLOCKED" && (!row.signal || row.signal.regime==="UNKNOWN"));
+}
+function renderScanDiagnostics(scan,rows){
+  const box=$("#scan-diagnostics"), unavailable=rows.filter(analysisUnavailable);
+  box.hidden=!scan;
+  $("#export-scan").disabled=!scan;
+  if(!scan)return;
+  const previous=scan.config_hash && scan.config_hash!==state.status?.config_hash;
+  const counts=["READY","WATCH","NO_TRADE","BLOCKED","EXPIRED","ERROR"].map(status=>`${rows.filter(row=>signalState(row)===status).length} ${short(status).toLowerCase()}`).join(" · ");
+  const reasons=new Map();
+  for(const row of unavailable){const reason=row.reasons?.[0]||"No diagnostic reason was recorded";reasons.set(reason,(reasons.get(reason)||0)+1);}
+  const explanation=!rows.length ? (scan.complete===false?"Waiting for contract analysis to complete.":"No eligible contracts were returned. Check the saved universe, market availability and turnover filter.") : unavailable.length===rows.length ? "The scanner could not evaluate any setup. Resolve the data or discovery failures shown below." : unavailable.length ? "Some contracts could not be evaluated. Their failures are separate from valid no-trade decisions." : "A completed analysis can legitimately produce no entry. READY requires a fresh event and all execution checks.";
+  box.classList.toggle("scan-warning",Boolean(unavailable.length||previous));
+  box.innerHTML=`${previous?'<p><strong>Results from the previous configuration.</strong> Run Scan markets to evaluate the saved universe.</p>':""}<strong>${unavailable.length?`${unavailable.length} of ${rows.length} contracts unavailable`:`${rows.length} contracts evaluated`}${scan.complete===false?" · scan in progress":""}</strong><p>${escape(counts)}</p><p>${escape(explanation)}</p>${reasons.size?`<ul>${[...reasons.entries()].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([reason,count])=>`<li><b>${count} ${count===1?"contract":"contracts"}:</b> ${escape(reason)}</li>`).join("")}</ul>`:""}`;
+}
 function renderSignals(){
   const scan=state.status?.last_scan || state.status?.account?.latest_scan;
   const rows=scan?.results||[];
+  renderScanDiagnostics(scan,rows);
   $("#ready-count").textContent=rows.filter(row=>signalState(row)==="READY").length;
   const progress=state.status?.scan_progress;
   $("#scan-time").textContent=state.status?.scanning ? `Scanning ${progress?.completed||0} / ${progress?.total||"…"} contracts` : scan ? `Last scan ${timeText(scan.finished_ms)} · ${rows.length} contracts` : "No scan yet";
   const search=$("#symbol-filter").value.trim().toUpperCase(), filter=$("#status-filter").value;
   const filtered=rows.filter(row=>(!search||row.symbol.includes(search))&&(!filter||signalState(row)===filter));
   $("#signals-body").innerHTML=filtered.length?filtered.map(row=>{
-    const sig=row.signal||{},plan=row.plan||{},status=signalState(row);
-    return `<tr><td><strong>${escape(row.symbol)}</strong><small>${escape(sig.regime||"Data unavailable")}</small></td><td>${badge(status)}<small>${row.admitted?"Paper entry queued":row.admitted===false?escape(row.admission_reason||"Not admitted"):""}</small></td><td>${escape(sig.direction||"—")}<small>${escape(short(sig.setup||"No entry event"))}</small></td><td>${price(plan.entry??sig.entry)}</td><td>${price(plan.stop??sig.stop)}<small>${price(plan.target??sig.target)}</small></td><td>${plan.net_reward_risk?number(plan.net_reward_risk)+" R":"—"}</td><td><button class="text-button signal-open" data-symbol="${escape(row.symbol)}">Inspect ↗</button></td></tr>`;
+    const sig=row.signal||{},plan=row.plan||{},status=signalState(row),unavailable=analysisUnavailable(row);
+    const setup=unavailable?"Analysis unavailable":short(sig.setup||(status==="WATCH"?"Waiting for entry event":"No supported setup"));
+    const reason=(row.reasons||[]).join(" · ");
+    return `<tr><td><strong>${escape(row.symbol)}</strong><small>${escape(unavailable?"Data unavailable":sig.regime||"—")}</small></td><td>${badge(status)}<small class="scan-reason">${escape(reason)}</small><small>${row.admitted?"Paper entry queued":row.admitted===false?escape(row.admission_reason||"Not admitted"):""}</small></td><td>${escape(sig.direction||"—")}<small>${escape(setup)}</small></td><td>${price(plan.entry??sig.entry)}</td><td>${price(plan.stop??sig.stop)}<small>${price(plan.target??sig.target)}</small></td><td>${plan.net_reward_risk?number(plan.net_reward_risk)+" R":"—"}</td><td><button class="text-button signal-open" data-symbol="${escape(row.symbol)}">Inspect ↗</button></td></tr>`;
   }).join(""):`<tr><td colspan="7" class="empty">${rows.length?"No contracts match these filters.":"Scan markets to evaluate current futures contracts."}</td></tr>`;
   if(state.selectedSymbol)renderSignalDetail(rows.find(row=>row.symbol===state.selectedSymbol));
 }
@@ -50,6 +69,7 @@ function renderSignalDetail(row){
   box.hidden=false;
   const sig=row.signal||{},p=row.plan||{};
   box.innerHTML=`<h2>${escape(row.symbol)} &nbsp; ${badge(signalState(row))}</h2><ul>${(row.reasons||[]).map(r=>`<li>${escape(r)}</li>`).join("")}${row.admission_reason?`<li>${escape(row.admission_reason)}</li>`:""}</ul><div class="detail-metrics"><div><span>CONTRACTS</span><strong>${p.contracts??"—"}</strong></div><div><span>ESTIMATED STOP LOSS</span><strong>${number(p.risk_usdt)} USDT</strong></div><div><span>INITIAL MARGIN</span><strong>${number(p.margin_usdt)} USDT</strong></div><div><span>COST RESERVE</span><strong>${number(p.estimated_cost_usdt)} USDT</strong></div><div><span>OBSERVED</span><strong>${escape(timeText(row.observed_ms))}</strong></div><div><span>QUOTE / PLAN VALID UNTIL</span><strong>${escape(timeText(row.expires_ms))}</strong></div><div><span>CONTRACT MULTIPLIER</span><strong>${price(p.multiplier||row.instrument?.multiplier)}</strong></div><div><span>FEE ASSUMPTION / SIDE</span><strong>${p.fee_rate?number(Number(p.fee_rate)*100,4)+"%":"—"}</strong></div></div><details><summary>Indicator observations</summary><pre>${escape(JSON.stringify(sig.features||{},null,2))}</pre></details>`;
+  if(row.history?.length)box.innerHTML+=`<h3 class="history-heading">Candle history received</h3><p class="footnote">Counts alone do not establish valid history. Closed timestamps, continuity, freshness and OHLC values must also pass.</p><div class="table-wrap"><table><thead><tr><th>Timeframe</th><th>Received / required</th><th>First candle opens</th><th>Last candle opens</th><th>Requested closed through</th></tr></thead><tbody>${row.history.map(h=>`<tr><td>${escape(h.minutes)}m</td><td>${escape(h.received_bars)} / ${escape(h.required_bars)}</td><td>${escape(timeText(h.first_open_ms))}</td><td>${escape(timeText(h.last_open_ms))}</td><td>${escape(timeText(h.requested_to_ms))}</td></tr>`).join("")}</tbody></table></div>`;
 }
 function renderChart(trades){
   $("#trade-count").textContent=`${trades.length} RECENT TRADES`;
@@ -139,6 +159,14 @@ $("#export-trades").addEventListener("click",()=>{
   const trades=state.status?.account?.trades||[];
   const blob=new Blob([JSON.stringify({exported_utc:new Date().toISOString(),mode:"paper",funding_coverage:"UNVERIFIED",trades},null,2)],{type:"application/json"});
   const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download=`kucoin-paper-trades-${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);
+});
+$("#export-scan").addEventListener("click",()=>{
+  const s=state.status,scan=s?.last_scan||s?.account?.latest_scan;
+  if(!scan)return;
+  const c=s.config;
+  const report={exported_utc:new Date().toISOString(),version:s.version,mode:s.mode,config_hash:s.config_hash,universe:{auto_universe:c.auto_universe,max_markets:c.max_markets,symbols:c.symbols,min_turnover_usdt:c.risk.min_turnover_usdt},clock:s.clock,worker_error:s.error,scan};
+  const blob=new Blob([JSON.stringify(report,null,2)],{type:"application/json"});
+  const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download=`kucoin-scan-diagnostics-${new Date().toISOString().slice(0,10)}.json`;a.click();URL.revokeObjectURL(url);
 });
 window.addEventListener("hashchange",route);route();
 const today=new Date();today.setUTCHours(0,0,0,0);const start=new Date(today);start.setUTCMonth(start.getUTCMonth()-6);

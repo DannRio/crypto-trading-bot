@@ -45,6 +45,18 @@ Paper fills require a later observed quote after the plan was submitted. They us
 
 Changing the paper strategy or risk policy requires a new data directory/account experiment. Existing account results must retain the policy that created them. The workstation permits universe edits only while paused and flat. Keep the exact configuration alongside each research or account run.
 
+### Diagnose a scan before changing entry rules
+
+A completed scan does not guarantee an entry. `WATCH` and `NO_TRADE` can be valid outcomes after data passes validation. `BLOCKED` with an unknown regime means analysis stopped before establishing a trend; it must not be interpreted as 25 independently rejected trading setups.
+
+The market table displays the exact reason in each row and summarizes repeated data failures. **Inspect** includes received/required candle counts and time boundaries for all three frames. Counts of 300 alone are insufficient: timestamps, closed status, continuity, OHLC and freshness must also pass. **Export scan diagnostics** downloads these observations, the scan, public-universe settings and clock state; it excludes account balances and trading credentials.
+
+If the reason says `Need 300 15m candles; received 200`, ensure the checkout contains the conservative 200-slot pagination repair and run a fresh scan. The required warmup remains 300 for every timeframe. Do not lower warmup, fabricate missing candles, or relax risk rules to turn a data error into an entry. New contracts may legitimately lack the approximately 50 days required by 300 four-hour candles.
+
+If a candle closes during a live-data download, the scanner makes one bounded catch-up pass for the affected frames and then validates against fresh time. Another boundary crossing or a genuine gap still blocks the decision. More markets and pagination mean more reads; actual scan completion time depends on network latency and rate limiting.
+
+Universe form edits take effect only after **Save universe** succeeds. The worker restarts paused and retains the previous scan for inspection; the interface labels a configuration mismatch. Select **Scan markets** for new results and check its completion timestamp.
+
 ## 3. Supply credentials without putting secrets in shell history
 
 The native client reads these process environment variables:

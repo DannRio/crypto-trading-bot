@@ -34,7 +34,8 @@ class FixtureClient:
 
     def candles(self, symbol, minutes, start_ms, end_ms, **kwargs):
         shift = end_ms - at
-        return [replace(bar, timestamp=bar.timestamp + shift) for bar in frames[minutes]]
+        rows = [replace(bar, timestamp=bar.timestamp + shift) for bar in frames[minutes]]
+        return rows[-200:] if (root / "insufficient_history").exists() else rows
 
     def quote(self, symbol):
         observed = price + (10 if (root / "close_fixture").exists() else 0)

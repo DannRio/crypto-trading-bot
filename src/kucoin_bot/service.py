@@ -97,14 +97,45 @@ class Scanner:
         at = self.clock() if at_ms is None else at_ms
         instrument = self.instruments[symbol]
         s = self.settings.strategy
+        timeframes = (s.entry_minutes, *s.context_minutes)
         datasets = {}
-        for minutes in (s.entry_minutes, *s.context_minutes):
+        history = {}
+
+        def download(minutes: int, end: int) -> None:
             duration = minutes * 60000
-            end = at // duration * duration
-            datasets[minutes] = self.client.candles(symbol, minutes, end - s.history_bars * duration, end)
+            start = end - s.history_bars * duration
+            rows = self.client.candles(symbol, minutes, start, end)
+            datasets[minutes] = rows
+            # Download observations explain failures; only evaluate_signal
+            # determines continuity, freshness and strategy eligibility.
+            history[minutes] = {
+                "minutes": minutes,
+                "required_bars": s.history_bars,
+                "received_bars": len(rows),
+                "requested_from_ms": start,
+                "requested_to_ms": end,
+                "first_open_ms": rows[0].timestamp if rows else None,
+                "last_open_ms": rows[-1].timestamp if rows else None,
+            }
+
+        for minutes in timeframes:
+            duration = minutes * 60000
+            download(minutes, at // duration * duration)
         # A real scan can spend seconds retrieving its data. Explicit as-of
         # callers retain their deterministic time; workflow calls refresh it.
         signal_at = self.clock() if at_ms is None else at_ms
+        if at_ms is None:
+            refetched = False
+            for minutes in timeframes:
+                duration = minutes * 60000
+                end = signal_at // duration * duration
+                if end > history[minutes]["requested_to_ms"]:
+                    download(minutes, end)
+                    refetched = True
+            if refetched:
+                # One catch-up pass only. A second boundary crossing remains
+                # stale and must fail the unchanged signal validation below.
+                signal_at = self.clock()
         signal = evaluate_signal(instrument, datasets, self.settings, signal_at)
         result = {
             "symbol": symbol,
@@ -113,6 +144,7 @@ class Scanner:
             "reasons": list(signal.reasons),
             "plan": None,
             "instrument": primitive(instrument),
+            "history": [history[minutes] for minutes in timeframes],
             "observed_ms": signal_at,
             "expires_ms": signal.expires_ms,
         }
